@@ -1,12 +1,16 @@
-import { Component, signal } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { MenuGridComponent } from './components/menu-grid/menu-grid';
+import { CartSidebarComponent } from './components/cart-sidebar/cart-sidebar';
+import { AiChatComponent } from './components/ai-chat/ai-chat';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet],
+  standalone: true,
+  imports: [CommonModule, MenuGridComponent, CartSidebarComponent, AiChatComponent],
   templateUrl: './app.html',
-  styleUrl: './app.scss'
+  styleUrls: ['./app.scss']
 })
-export class App {
-  protected readonly title = signal('pizza-madness');
+export class AppComponent {
+  title = 'pizza-madness';
 }

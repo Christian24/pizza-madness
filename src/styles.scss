@@ -1,1 +1,56 @@
-/* You can add global styles to this file, and also import other style files */
+/* Global Styles for Pizza Madness */
+:root {
+  /* Vibrant & Premium Palette */
+  --color-primary: #FF6347; /* Tomato Red */
+  --color-secondary: #32CD32; /* Basil Green */
+  --color-accent: #FFD700; /* Cheese Yellow */
+  --color-background: #121212; /* Sleek Dark */
+  --color-surface: #1E1E1E; /* Dark Surface */
+  --color-text: #FFFFFF;
+  --color-text-muted: #B0B0B0;
+
+  --font-family: 'Inter', sans-serif;
+  
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  
+  --border-radius: 12px;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-family);
+  background-color: var(--color-background);
+  color: var(--color-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  margin: 0;
+  font-weight: 700;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  font-family: inherit;
+  transition: transform 0.1s ease, filter 0.2s ease;
+}
+
+button:active {
+  transform: scale(0.98);
+}
+
+/* Glassmorphism Utility */
+.glass {
+  background: rgba(30, 30, 30, 0.7);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.visible-hidden {
+  display: none;
+}
