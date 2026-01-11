@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ViewChild, ElementRef, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AiService } from '../../core/services/ai.service';
@@ -19,7 +19,7 @@ interface ChatMessage {
         <span>🤖 Pizza Butler</span>
       </div>
       
-      <div class="messages-container" #scrollMe [scrollTop]="scrollMe.scrollHeight">
+      <div class="messages-container" #scrollContainer>
         <div *ngFor="let msg of messages()" 
              class="message" 
              [class.user]="msg.sender === 'user'"
@@ -47,12 +47,12 @@ interface ChatMessage {
     .chat-wrapper {
       display: flex;
       flex-direction: column;
-      height: 300px; /* Or fitting parent */
+      height: 300px;
       border-radius: var(--border-radius);
       overflow: hidden;
       margin-top: var(--spacing-md);
     }
-
+    /* ... existing styles ... */
     .chat-header {
       padding: var(--spacing-sm) var(--spacing-md);
       background: rgba(0,0,0,0.2);
@@ -133,6 +133,8 @@ interface ChatMessage {
   `]
 })
 export class AiChatComponent {
+  @ViewChild('scrollContainer') private scrollContainer!: ElementRef;
+
   userInput = '';
   isProcessing = signal(false);
   messages = signal<ChatMessage[]>([
@@ -141,15 +143,28 @@ export class AiChatComponent {
 
   private aiService = inject(AiService);
 
+  constructor() {
+    effect(() => {
+      // Track messages dependency
+      this.messages();
+      // Scroll to bottom after render
+      setTimeout(() => this.scrollToBottom(), 100);
+    });
+  }
+
+  scrollToBottom() {
+    try {
+      this.scrollContainer.nativeElement.scrollTop = this.scrollContainer.nativeElement.scrollHeight;
+    } catch (err) { }
+  }
+
   async sendMessage() {
     if (!this.userInput.trim()) return;
 
     const text = this.userInput;
-    this.userInput = ''; // clear input
+    this.userInput = '';
 
-    // Add user message
     this.messages.update(msgs => [...msgs, { sender: 'user', text }]);
-
     this.isProcessing.set(true);
 
     try {

@@ -29,10 +29,12 @@
     "@angular/forms": "^21.0.0",
     "@angular/platform-browser": "^21.0.0",
     "@angular/router": "^21.0.0",
+    "@huggingface/transformers": "^3.8.1",
     "@litertjs/core": "^2.0.0",
     "@mediapipe/tasks-genai": "^0.10.26",
     "rxjs": "~7.8.0",
-    "tslib": "^2.3.0"
+    "tslib": "^2.3.0",
+    "zod": "^4.3.5"
   },
   "devDependencies": {
     "@angular/build": "^21.0.5",
