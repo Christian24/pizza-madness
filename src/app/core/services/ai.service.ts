@@ -26,7 +26,7 @@ export class AiService {
 
     async init() {
         console.log('Initializing AI Service (Transformers.js)...');
-        this.loadingText.set('Loading Gemma 3 270M...');
+        this.loadingText.set('Loading Granite 4.0 350M...');
 
         // Skip local model checks since we are pulling from HF
         env.allowLocalModels = false;
@@ -47,7 +47,7 @@ export class AiService {
 
             this.isModelLoaded.set(true);
             this.loadingText.set('Ready!');
-            console.log('Gemma 3 270M Loaded Successfully!');
+            console.log('Model Loaded Successfully!');
         } catch (e) {
             console.error('Failed to load Transformers.js pipeline:', e);
             this.loadingText.set('Failed to load model.');
@@ -88,38 +88,88 @@ export class AiService {
         const ingredientNames = ingredients.map(i => i.name).join(', ');
 
         // 2. Construct Prompt using Zod Schema Description
-        // We provide the TypeScript-like schema definition to the model.
         const messages = [
             {
                 role: "system",
-                content: `You are a pizza waiter. Convert user orders into JSON based on the menu and schema.
-Menu: ${pizzaNames}.
-Ingredients: ${ingredientNames}.
+                content: `You are a pizza waiter. Convert user orders into JSON.
+FORMAT:
+Order Breakdown: Pizza: [Name] | Add: [Ingredients] | Remove: [Ingredients]
+JSON:
+{"action": "add_to_cart", "item": "[Pizza]", "quantity": [Number], "mods": ["+[Ingredient]", "-[Ingredient]"]}
 
-JSON Schema:
-${JSON.stringify(z.toJSONSchema(DynamicCartOrderSchema))}`
+--- MENU ---
+- Pizzas: ${pizzaNames}
+- Ingredients: ${ingredientNames}
+
+--- MOD RULES ---
+- "with", "add", "extra", "and", "plus" -> Prefix with '+'
+- "without", "no", "remove", "less" -> Prefix with '-'
+- CRITICAL: "mods" array MUST contain ALL items from "Add" (+) and "Remove" (-).
+
+TS Interface:
+interface Order {
+  action: "add_to_cart";
+  item: "${pizzaEnum.join('" | "')}";
+  quantity: number;
+  mods: string[]; // e.g. ["+Mushrooms", "-Ham"]
+}`
             },
-            // Few-shot examples in conversation format
+            // Few-shot examples in rigid breakdown format
             { role: "user", content: "One Salami" },
-            { role: "assistant", content: '{"action": "add_to_cart", "item": "Salami", "quantity": 1, "mods": []}' },
+            {
+                role: "assistant",
+                content: `Order Breakdown: Pizza: Salami | Add: None | Remove: None.
+JSON:
+{"action": "add_to_cart", "item": "Salami", "quantity": 1, "mods": []}`
+            },
 
             { role: "user", content: "three margheritas" },
-            { role: "assistant", content: '{"action": "add_to_cart", "item": "Margherita", "quantity": 3, "mods": []}' },
+            {
+                role: "assistant",
+                content: `Order Breakdown: Pizza: Margherita | Add: None | Remove: None.
+JSON:
+{"action": "add_to_cart", "item": "Margherita", "quantity": 3, "mods": []}`
+            },
 
-            { role: "user", content: "Salami with extra ham" },
-            { role: "assistant", content: '{"action": "add_to_cart", "item": "Salami", "quantity": 1, "mods": ["+Ham"]}' },
+            { role: "user", content: "Salami and ham" },
+            {
+                role: "assistant",
+                content: `Order Breakdown: Pizza: Salami | Add: Ham | Remove: None.
+JSON:
+{"action": "add_to_cart", "item": "Salami", "quantity": 1, "mods": ["+Ham"]}`
+            },
 
-            { role: "user", content: "Margherita with onions" },
-            { role: "assistant", content: '{"action": "add_to_cart", "item": "Margherita", "quantity": 1, "mods": ["+Onions"]}' },
+            { role: "user", content: "One Hawaii without ham" },
+            {
+                role: "assistant",
+                content: `Order Breakdown: Pizza: Hawaii | Add: None | Remove: Ham.
+JSON:
+{"action": "add_to_cart", "item": "Hawaii", "quantity": 1, "mods": ["-Ham"]}`
+            },
 
-            { role: "user", content: "One Funghi without mushrooms" },
-            { role: "assistant", content: '{"action": "add_to_cart", "item": "Funghi", "quantity": 1, "mods": ["-Mushrooms"]}' },
+            { role: "user", content: "I want a funghi with salami" },
+            {
+                role: "assistant",
+                content: `Order Breakdown: Pizza: Funghi | Add: Salami | Remove: None.
+JSON:
+{"action": "add_to_cart", "item": "Funghi", "quantity": 1, "mods": ["+Salami"]}`
+            },
 
-            { role: "user", content: "five Hawaii with extra pineapple and no ham" },
-            { role: "assistant", content: '{"action": "add_to_cart", "item": "Hawaii", "quantity": 5, "mods": ["+Pineapple", "-Ham"]}' },
+            { role: "user", content: "One Salami without cheese" },
+            {
+                role: "assistant",
+                content: `Order Breakdown: Pizza: Salami | Add: None | Remove: Cheese.
+JSON:
+{"action": "add_to_cart", "item": "Salami", "quantity": 1, "mods": ["-Cheese"]}`
+            },
 
-            { role: "user", content: "Margherita with extra onions and no cheese" },
-            { role: "assistant", content: '{"action": "add_to_cart", "item": "Margherita", "quantity": 1, "mods": ["+Onions", "-Cheese"]}' },
+            { role: "user", content: "Five Hawaii with extra pineapple but no ham" },
+            {
+                role: "assistant",
+                content: `Order Breakdown: Pizza: Hawaii | Add: Pineapple | Remove: Ham.
+JSON:
+{"action": "add_to_cart", "item": "Hawaii", "quantity": 5, "mods": ["+Pineapple", "-Ham"]}`
+            },
 
             // The actual user task
             { role: "user", content: message }
@@ -130,17 +180,10 @@ ${JSON.stringify(z.toJSONSchema(DynamicCartOrderSchema))}`
 
             // Pass the array directly. Transformers.js v3 handles the chat template.
             const output = await this.generator(messages, {
-                max_new_tokens: 128,
+                max_new_tokens: 512,
                 do_sample: false, // Greedy
                 return_full_text: false
             });
-
-            // When input is chat messages, output is usually a list containing the generated response
-            // or the full conversation depending on version. We inspect the log.
-            // Typically: [{ generated_text: [{role: 'user'...}, {role: 'assistant', content: '...'}] }]
-            // OR just the text string if return_full_text is false?
-            // V3 behavior with chat inputs often returns the *full generated chat*.
-            // Let's assume we get the full generated text object and extract the last message.
 
             console.log("Raw Granite 4.0 Output Object:", output);
 
@@ -149,12 +192,20 @@ ${JSON.stringify(z.toJSONSchema(DynamicCartOrderSchema))}`
             if (Array.isArray(output) && output.length > 0) {
                 const first = output[0];
                 if (typeof first === 'object' && 'generated_text' in first) {
-                    // It returns the full list of messages including the response
                     const gen = first.generated_text;
                     if (Array.isArray(gen)) {
+                        // Extract logic for chat-based output
                         const lastMsg = gen[gen.length - 1];
                         if (lastMsg.role === 'assistant') {
                             responseText = lastMsg.content;
+                        } else {
+                            // Sometimes it returns the full array but we need to find the last assistant message
+                            for (let i = gen.length - 1; i >= 0; i--) {
+                                if (gen[i].role === 'assistant') {
+                                    responseText = gen[i].content;
+                                    break;
+                                }
+                            }
                         }
                     } else if (typeof gen === 'string') {
                         responseText = gen;
@@ -165,13 +216,20 @@ ${JSON.stringify(z.toJSONSchema(DynamicCartOrderSchema))}`
             console.log("Parsed AI Response Text:", responseText);
 
             // 3. Parse Output
-            // Look for JSON-like structure
-            const jsonRegex = /\{.*?\}/s;
-            const match = responseText.match(jsonRegex);
+            // Extract the JSON portion after "JSON:" or by regex
+            let jsonString = "";
+            const jsonStartIdx = responseText.lastIndexOf("JSON:");
+            if (jsonStartIdx !== -1) {
+                jsonString = responseText.substring(jsonStartIdx + 5).trim();
+            } else {
+                const jsonRegex = /\{.*?\}/s;
+                const match = responseText.match(jsonRegex);
+                if (match) jsonString = match[0];
+            }
 
-            if (match) {
+            if (jsonString) {
                 try {
-                    const rawJson = JSON.parse(match[0]);
+                    const rawJson = JSON.parse(jsonString);
 
                     // Validate with Dynamic Zod Schema
                     const validationResult = DynamicCartOrderSchema.safeParse(rawJson);
