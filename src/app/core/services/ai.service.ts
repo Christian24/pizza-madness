@@ -4,15 +4,7 @@ import { MenuService, Pizza } from './menu.service';
 import { pipeline, env } from '@huggingface/transformers';
 import { z } from 'zod';
 
-// Define the Schema with rich descriptions for the AI
-const CartOrderSchema = z.object({
-    action: z.literal('add_to_cart').describe('The action to perform. Always "add_to_cart".'),
-    item: z.string().describe('The name of the pizza. Must match one of the available menu items exactly.'),
-    quantity: z.number().int().positive().describe('The number of pizzas to order. Default is 1.'),
-    mods: z.array(z.string()).describe('List of modifications. Examples: "+Onions", "-Cheese". Empty array if none.')
-});
-
-type AiCommand = z.infer<typeof CartOrderSchema>;
+// Note: CartOrderSchema and AiCommand are now dynamically created inside the service to reflect current menu data.
 
 @Injectable({
     providedIn: 'root'
@@ -25,8 +17,8 @@ export class AiService {
     public isModelLoaded = signal(false);
     public loadingText = signal('');
 
-    // Target the Standard Gemma 3 270M Instruct (ONNX)
-    private modelId = 'onnx-community/gemma-3-270m-it-ONNX';
+    // Target the Granite 4.0 350M Instruct (ONNX)
+    private modelId = 'onnx-community/granite-4.0-350m-ONNX';
 
     constructor() {
         this.init();
@@ -43,6 +35,7 @@ export class AiService {
         try {
             // Initialize text-generation pipeline
             this.generator = await pipeline('text-generation', this.modelId, {
+                dtype: 'q4', // Use 4-bit quantization to reduce size (~475MB instead of 1.5GB)
                 device: 'webgpu',
                 progress_callback: (x: any) => {
                     if (x.status === 'progress') {
@@ -74,6 +67,23 @@ export class AiService {
         this.menuService.getPizzas().subscribe(p => pizzas = p);
         this.menuService.getIngredients().subscribe(i => ingredients = i);
 
+        // 2. Define Dynamic Zod Schema for strict validation
+        const pizzaEnum = pizzas.map(p => p.name) as [string, ...string[]];
+        const ingredientEnum = ingredients.map(i => i.name);
+
+        // Allowed modifications: +Ingredient and -Ingredient
+        const modEnum = [
+            ...ingredientEnum.map(i => `+${i}`),
+            ...ingredientEnum.map(i => `-${i}`)
+        ] as [string, ...string[]];
+
+        const DynamicCartOrderSchema = z.object({
+            action: z.literal('add_to_cart').describe('The action to perform. Always "add_to_cart".'),
+            item: z.enum(pizzaEnum).describe('The name of the pizza.'),
+            quantity: z.number().int().positive().default(1).describe('The number of pizzas to order.'),
+            mods: z.array(z.enum(modEnum)).default([]).describe('Modifications: "+Ingredient" or "-Ingredient".')
+        });
+
         const pizzaNames = pizzas.map(p => p.name).join(', ');
         const ingredientNames = ingredients.map(i => i.name).join(', ');
 
@@ -81,27 +91,42 @@ export class AiService {
         // We provide the TypeScript-like schema definition to the model.
         const messages = [
             {
-                role: "user",
-                content: `You are a pizza waiter. Strict JSON only.
+                role: "system",
+                content: `You are a pizza waiter. Convert user orders into JSON based on the menu and schema.
 Menu: ${pizzaNames}.
 Ingredients: ${ingredientNames}.
 
-Output Schema: ${CartOrderSchema.toJSONSchema()}
+JSON Schema:
+${JSON.stringify(z.toJSONSchema(DynamicCartOrderSchema))}`
+            },
+            // Few-shot examples in conversation format
+            { role: "user", content: "One Salami" },
+            { role: "assistant", content: '{"action": "add_to_cart", "item": "Salami", "quantity": 1, "mods": []}' },
 
-Examples:
-User: "One Salami"
-JSON: {"action": "add_to_cart", "item": "Salami", "quantity": 1, "mods": []}
+            { role: "user", content: "three margheritas" },
+            { role: "assistant", content: '{"action": "add_to_cart", "item": "Margherita", "quantity": 3, "mods": []}' },
 
-User: "Margherita with extra onions and no cheese"
-JSON: {"action": "add_to_cart", "item": "Margherita", "quantity": 1, "mods": ["+Onions", "-Cheese"]}
+            { role: "user", content: "Salami with extra ham" },
+            { role: "assistant", content: '{"action": "add_to_cart", "item": "Salami", "quantity": 1, "mods": ["+Ham"]}' },
 
-User: "${message}"
-JSON:`
-            }
+            { role: "user", content: "Margherita with onions" },
+            { role: "assistant", content: '{"action": "add_to_cart", "item": "Margherita", "quantity": 1, "mods": ["+Onions"]}' },
+
+            { role: "user", content: "One Funghi without mushrooms" },
+            { role: "assistant", content: '{"action": "add_to_cart", "item": "Funghi", "quantity": 1, "mods": ["-Mushrooms"]}' },
+
+            { role: "user", content: "five Hawaii with extra pineapple and no ham" },
+            { role: "assistant", content: '{"action": "add_to_cart", "item": "Hawaii", "quantity": 5, "mods": ["+Pineapple", "-Ham"]}' },
+
+            { role: "user", content: "Margherita with extra onions and no cheese" },
+            { role: "assistant", content: '{"action": "add_to_cart", "item": "Margherita", "quantity": 1, "mods": ["+Onions", "-Cheese"]}' },
+
+            // The actual user task
+            { role: "user", content: message }
         ];
 
         try {
-            console.log("Gemma 3 Messages:", JSON.stringify(messages));
+            console.log("Granite 4.0 Messages:", JSON.stringify(messages));
 
             // Pass the array directly. Transformers.js v3 handles the chat template.
             const output = await this.generator(messages, {
@@ -117,7 +142,7 @@ JSON:`
             // V3 behavior with chat inputs often returns the *full generated chat*.
             // Let's assume we get the full generated text object and extract the last message.
 
-            console.log("Raw Gemma 3 Output Object:", output);
+            console.log("Raw Granite 4.0 Output Object:", output);
 
             let responseText = "";
 
@@ -148,8 +173,8 @@ JSON:`
                 try {
                     const rawJson = JSON.parse(match[0]);
 
-                    // Validate with Zod
-                    const validationResult = CartOrderSchema.safeParse(rawJson);
+                    // Validate with Dynamic Zod Schema
+                    const validationResult = DynamicCartOrderSchema.safeParse(rawJson);
 
                     if (validationResult.success) {
                         const command = validationResult.data;
@@ -157,7 +182,7 @@ JSON:`
                         return `Added ${command.quantity}x ${command.item} to cart!`;
                     } else {
                         console.error("Zod Validation Failed:", validationResult.error);
-                        return "I understood, but the order structure was invalid.";
+                        return "I understood, but the order contained items or options not on our menu.";
                     }
 
                 } catch (e) {
@@ -174,7 +199,7 @@ JSON:`
         }
     }
 
-    private executeCommand(cmd: AiCommand) {
+    private executeCommand(cmd: any) {
         let pizzas: Pizza[] = [];
         this.menuService.getPizzas().subscribe(p => pizzas = p);
 
