@@ -1,18 +1,18 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { MenuGrid } from './menu-grid';
+import { MenuGridComponent } from './menu-grid';
 
-describe('MenuGrid', () => {
-  let component: MenuGrid;
-  let fixture: ComponentFixture<MenuGrid>;
+describe('MenuGridComponent', () => {
+  let component: MenuGridComponent;
+  let fixture: ComponentFixture<MenuGridComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [MenuGrid]
+      imports: [MenuGridComponent]
     })
     .compileComponents();
 
-    fixture = TestBed.createComponent(MenuGrid);
+    fixture = TestBed.createComponent(MenuGridComponent);
     component = fixture.componentInstance;
     await fixture.whenStable();
   });

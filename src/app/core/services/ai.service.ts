@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { CartService } from './cart.service';
 import { MenuService, Pizza } from './menu.service';
-import { pipeline, env } from '@huggingface/transformers';
+import { env, pipeline, type ProgressInfo } from '@huggingface/transformers';
 import { z } from 'zod';
 
 // Note: CartOrderSchema and AiCommand are now dynamically created inside the service to reflect current menu data.
@@ -15,6 +15,8 @@ export class AiService {
 
     private generator: any = null;
     public isModelLoaded = signal(false);
+    public isModelLoading = signal(true);
+    public loadingProgress = signal(0);
     public loadingText = signal('');
 
     // Target the Granite 4.0 350M Instruct (ONNX)
@@ -26,7 +28,10 @@ export class AiService {
 
     async init() {
         console.log('Initializing AI Service (Transformers.js)...');
-        this.loadingText.set('Loading Granite 4.0 350M...');
+        this.isModelLoaded.set(false);
+        this.isModelLoading.set(true);
+        this.loadingProgress.set(0);
+        this.loadingText.set('Preparing the AI model...');
 
         // Skip local model checks since we are pulling from HF
         env.allowLocalModels = false;
@@ -37,22 +42,48 @@ export class AiService {
             this.generator = await pipeline('text-generation', this.modelId, {
                 dtype: 'q4', // Use 4-bit quantization to reduce size (~475MB instead of 1.5GB)
                 device: 'webgpu',
-                progress_callback: (x: any) => {
-                    if (x.status === 'progress') {
-                        const pct = Math.round(x.progress * 100);
-                        this.loadingText.set(`Loading model: ${pct}%`);
-                    }
-                }
+                progress_callback: (progressInfo: ProgressInfo) => this.updateLoadingProgress(progressInfo)
             });
 
             this.isModelLoaded.set(true);
+            this.isModelLoading.set(false);
+            this.loadingProgress.set(100);
             this.loadingText.set('Ready!');
             console.log('Model Loaded Successfully!');
         } catch (e) {
             console.error('Failed to load Transformers.js pipeline:', e);
             this.loadingText.set('Failed to load model.');
             this.isModelLoaded.set(false);
+            this.isModelLoading.set(false);
         }
+    }
+
+    private updateLoadingProgress(progressInfo: ProgressInfo) {
+        switch (progressInfo.status) {
+            case 'initiate':
+                this.loadingText.set(`Preparing ${this.formatFileName(progressInfo.file)}...`);
+                break;
+            case 'download':
+                this.loadingText.set(`Downloading ${this.formatFileName(progressInfo.file)}...`);
+                break;
+            case 'progress_total': {
+                const progress = Math.round(progressInfo.progress);
+                this.loadingProgress.set(progress);
+                this.loadingText.set(`Downloading model: ${progress}%`);
+                break;
+            }
+            case 'done':
+                this.loadingText.set(`Loading ${this.formatFileName(progressInfo.file)}...`);
+                break;
+            case 'ready':
+                this.loadingProgress.set(100);
+                this.loadingText.set('Starting the AI model...');
+                break;
+        }
+    }
+
+    private formatFileName(file: string) {
+        return file.split('/').at(-1) ?? file;
     }
 
     async chat(message: string): Promise<string> {
